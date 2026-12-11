@@ -7,9 +7,9 @@ from django.core.validators import validate_email
 from django.db import transaction, IntegrityError
 from django.middleware.csrf import get_token
 from django.utils.timezone import localdate
-from django.views.decorators.csrf import csrf_protect
 from django.conf import settings
-from rest_framework import viewsets, status
+from rest_framework import viewsets
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, permission_classes, throttle_classes, action
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -32,11 +32,11 @@ def user_json(user):
 def csrf(request):
     return Response({'csrfToken': get_token(request)})
 
-@csrf_protect
 @api_view(['POST'])
 @permission_classes([AllowAny])
 @throttle_classes([AuthThrottle])
 def register(request):
+    SessionAuthentication().enforce_csrf(request)
     data = request.data
     username, email, password, name = [data.get(k, '') for k in ('login','email','password','name')]
     if not all(isinstance(x,str) for x in (username,email,password,name)):
@@ -59,11 +59,11 @@ def register(request):
     login(request,user)
     return Response(user_json(user),status=201)
 
-@csrf_protect
 @api_view(['POST'])
 @permission_classes([AllowAny])
 @throttle_classes([AuthThrottle])
 def sign_in(request):
+    SessionAuthentication().enforce_csrf(request)
     username, password = request.data.get('login'), request.data.get('password')
     if not isinstance(username,str) or not isinstance(password,str):
         return Response({'detail':'Invalid credentials'},status=400)
