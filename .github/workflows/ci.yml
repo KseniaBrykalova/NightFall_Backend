@@ -42,10 +42,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: Sorakiel/NightFall_Frontend
-          path: frontend-check
+      - name: Clone SHA-256 frontend repository
+        run: |
+          git init --object-format=sha256 frontend-check
+          git -C frontend-check remote add origin https://github.com/Sorakiel/NightFall_Frontend.git
+          git -C frontend-check fetch --depth=1 origin main
+          git -C frontend-check checkout FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
