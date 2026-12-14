@@ -1,25 +1,47 @@
 # NightFall Backend
 
-Main API for [NightFall Frontend](https://github.com/Sorakiel/NightFall_Frontend) and [NightFall AI](https://github.com/K01y4/NightFall_AI). Django REST Framework + PostgreSQL. AI remains a separate internal service; its output is a draft, not a stored subscription.
+REST API сервиса отслеживания подписок и регулярных расходов. Node.js 24, Express, TypeScript, PostgreSQL и Argon2id. Автор серверной части — Ксения Брыкалова.
 
-## Run all three repositories
+- [Фронтенд Никиты](https://github.com/Sorakiel/NightFall_Frontend)
+- [ИИ-сервис Коли](https://github.com/K01y4/NightFall_AI)
+- [Домен фронтенда](https://nightfall-frontend.vercel.app)
 
-Clone the repositories as siblings (`NightFall_Backend`, `NightFall_Frontend`, `NightFall_AI`). From the backend directory, run `python integrate_frontend.py ../NightFall_Frontend` to apply the integration overlay to a clean frontend checkout. Review and commit the resulting frontend changes on a separate branch. Copy `.env.example` to `.env`, set credentials server-side, then `docker compose up --build`. Open http://localhost:5173; backend docs at http://localhost:8000/api/docs/. Never commit `.env` or a GigaChat key.
+## Локальный запуск
 
-Without Docker, create a virtual environment, install `requirements.txt`, set `DEBUG=1` and `USE_SQLITE=1` for local development, then `python manage.py migrate`, `python manage.py runserver`. Launch the AI repository with Node 24 and `npm start`, frontend with `npm ci` and `npm run dev`. Set `AI_ORIGIN=http://127.0.0.1:3001` outside Docker. For PostgreSQL, omit `USE_SQLITE` and set `POSTGRES_*` variables.
+1. Установите Node.js 24 и создайте отдельную базу PostgreSQL.
+2. Скопируйте `.env.example` в `.env`. Впишите строку PostgreSQL и задайте `SESSION_SECRET` командой `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Для разработки `FRONTEND_ORIGIN=http://127.0.0.1:5173`.
+3. Выполните `npm ci`, `npm run migrate` и `npm start`. Проверьте `http://127.0.0.1:8000/health/`.
+4. Для проверки через браузер подключите Vite к бэкенду по `http://127.0.0.1:8000`. Заготовка интеграции доступна в `frontend-overlay/`. Для разбора текста запустите AI на порту 3001 либо укажите его опубликованный HTTPS-адрес в `AI_ORIGIN`.
 
 ## API
 
-- `GET /api/auth/csrf/`, `POST /api/auth/register/`, `POST /api/auth/login/`, `POST /api/auth/logout/`, `GET /api/auth/me/`
-- `GET /api/ledger/`: subscriptions and payments for current user; refreshes scheduled records.
-- CRUD `/api/subscriptions/`, `/api/payments/` and `POST /api/payments/{id}/mark-paid/`.
-- `POST /api/subscriptions/parse`: forwards `{text}` to the existing AI HTTP endpoint.
-- `GET /health/`, `/api/schema/`, `/api/docs/`.
+| Метод | Путь | Результат |
+| --- | --- | --- |
+| GET | `/health/` | Состояние Express |
+| GET | `/api/auth/csrf/` | Токен текущей сессии |
+| POST | `/api/auth/register/`, `/api/auth/login/`, `/api/auth/logout/` | Регистрация, вход, выход |
+| GET | `/api/auth/me/` | Профиль |
+| GET | `/api/ledger/` | Подписки и платежи с актуальным расписанием |
+| GET, POST | `/api/subscriptions/`, `/api/payments/` | Список и создание |
+| GET, PATCH, PUT, DELETE | `/api/subscriptions/{id}/`, `/api/payments/{id}/` | Чтение, изменение и удаление |
+| POST | `/api/payments/{id}/mark-paid/` | Отметка об оплате |
+| POST | `/api/subscriptions/parse` | Черновик подписки из текста |
 
-Requests use same-origin HTTP-only session cookies with CSRF protection. All financial data is scoped by authenticated user. Amounts are stored as decimal. Scheduled payments are bookkeeping entries, not bank charges. A generated future payment is removed when its subscription is deleted; historical payments remain. No demo data is imported into accounts.
+Фронтенд обращается к относительным путям с `credentials: 'same-origin'`. Перед каждым изменяющим запросом клиент запрашивает токен и передаёт его в `X-CSRFToken`. Поля суммы передаются числом в рублях. Даты передаются строкой YYYY-MM-DD либо `null`. Приватные ответы запрещено кэшировать.
 
-The first integration is online-only for data access/editing; the PWA shell is still installable, but persistent offline data and conflict-aware synchronization are not yet implemented. Do not deploy with DEBUG=1 or a sample secret. Use HTTPS, a reverse proxy routing `/api` to backend, a non-public database and AI service, database backups, and a periodic scheduler if generating records while no users are online is required.
+Таблица `users` хранит профиль, хеш пароля и счётчик ИИ-запросов. `subscriptions` хранит правило повторения и последнюю рассчитанную дату. `payments` хранит разовые и плановые оплаты, а `session` — данные сессии. Плановые платежи создаются транзакционно. Оплаченные записи сохраняются после удаления подписки. Статус оплаты предназначен для учёта расходов.
 
-## Checks
+## Проверки
 
-`DEBUG=1 USE_SQLITE=1 python manage.py test` (set variables separately on Windows). Tests cover data isolation, calendar recurrence, and AI proxy mock. GitHub Actions runs the checks when the workflow is installed.
+`npm run check` проверяет типы. `npm test` выполняет тесты календаря и интеграционные тесты на выделенной БД. Укажите `TEST_DATABASE_URL` в окружении или в локальном `.env.test`. Тесты ИИ подменяют HTTP-ответ Коли. Реальную модель проверяйте после публикации обоих сервисов.
+
+Для демонстрации зарегистрируйте отдельный аккаунт и сохраните подписку на 499,50 ₽. В `seed-demo.sql` временно подставьте ID этого аккаунта вместо `-1` и выполните SQL в Supabase. Проверка в конце скрипта должна вернуть 49 синтетических разовых платежей. Скрипт в Git хранится с заполнителем.
+
+## Публикация
+
+1. Создайте проект Supabase и выполните `migrations/001_initial.sql` в SQL Editor. Миграция рассчитана на новую БД Node.js. Если у Django были реальные данные, их перенос требует отдельной сверки и импорта.
+2. Импортируйте Backend в Vercel. Укажите Express, Node.js 24.x, корень `./`, команду установки `npm ci`, production-ветку `main`. Вход приложения — `src/index.ts`.
+3. Установите `DATABASE_URL` с адресом Supabase Transaction pooler, `SESSION_SECRET`, `FRONTEND_ORIGIN=https://nightfall-frontend.vercel.app` и `AI_ORIGIN` с HTTPS-доменом Коли. Храните реальные значения только в серверном окружении. Для соединения с удалённым PostgreSQL включена проверка TLS.
+4. После статуса Ready проверьте `/health/` и `/api/auth/csrf/` на домене API. На домене фронта после настройки rewrite проверьте регистрацию, пустой ledger и сохранение подписки из черновика ИИ.
+
+Схема публикации команды использует прокси Vercel. Требование преподавателя об Nginx относится к общей точке входа проекта.
