@@ -22,7 +22,7 @@ async function startSession(req: Request, userId: number, remember: boolean) {
     req.session.regenerate(error => error ? reject(error) : resolve())
   })
   req.session.userId = userId
-  req.session.cookie.maxAge = remember ? 14 * 24 * 60 * 60 * 1000 : null
+  if (remember) req.session.cookie.maxAge = 14 * 24 * 60 * 60 * 1000
   await save(req)
 }
 
