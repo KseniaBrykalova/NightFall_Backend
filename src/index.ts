@@ -1,4 +1,5 @@
-import { buildApp } from './app.ts'
+import express from 'express'
+import { buildApp } from './create-app.ts'
 import { createPool } from './db.ts'
 
 const { DATABASE_URL, SESSION_SECRET, FRONTEND_ORIGIN, AI_ORIGIN } = process.env
@@ -23,4 +24,4 @@ export default buildApp({
   frontendOrigin: origin(FRONTEND_ORIGIN, 'FRONTEND_ORIGIN', true)!,
   aiOrigin: origin(AI_ORIGIN, 'AI_ORIGIN', false),
   secure,
-})
+}, express())
