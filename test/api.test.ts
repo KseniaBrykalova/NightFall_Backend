@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { buildApp } from '../src/app.ts'
+import { buildApp } from '../src/create-app.ts'
 import { createPool } from '../src/db.ts'
 
 const site = 'https://nightfall-frontend.vercel.app'
