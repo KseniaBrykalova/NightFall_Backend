@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { buildApp } from '../src/create-app.ts'
-import { createPool } from '../src/db.ts'
+import { createPool, migrate } from '../src/db.ts'
+import { occurrence, todayInMoscow } from '../src/schedule.ts'
 
 const site = 'https://nightfall-frontend.vercel.app'
 const validDraft = {
@@ -17,7 +17,7 @@ const databaseUrl = process.env.TEST_DATABASE_URL
 test('API follows the NightFall contract on PostgreSQL', async t => {
   assert.ok(databaseUrl, 'Set TEST_DATABASE_URL to a dedicated test database')
   const pool = createPool(databaseUrl)
-  await pool.query(await readFile(new URL('../migrations/001_initial.sql', import.meta.url), 'utf8'))
+  await migrate(pool)
   let draft: unknown = validDraft
   let upstreamStatus = 200
   const app = buildApp({
@@ -126,6 +126,26 @@ test('API follows the NightFall contract on PostgreSQL', async t => {
   assert.equal(deleted.status, 204)
   assert.equal(await deleted.text(), '')
   assert.deepEqual(await ledger(), { subscriptions: [], payments: [{ ...paidRecord, subscriptionId: null }] })
+
+  // Two reads can both detect stale data. Refresh must still only create one payment per date.
+  const today = todayInMoscow()
+  const scheduled = await (await client.write('/api/subscriptions/', 'POST', { ...form, date: today, automatic: true })).json()
+  const future = occurrence(today, form.period, 1)!
+  await pool.query('DELETE FROM payments WHERE user_id = $1 AND subscription_id = $2 AND date = $3', [profile.id, scheduled.id, future])
+  await pool.query('UPDATE subscriptions SET scheduled_through = $1 WHERE user_id = $2 AND id = $3', [today, profile.id, scheduled.id])
+  await pool.query('UPDATE payments SET paid = false WHERE user_id = $1 AND subscription_id = $2 AND date = $3', [profile.id, scheduled.id, today])
+
+  const responses = await Promise.all([client.request('/api/ledger/'), client.request('/api/ledger/')])
+  assert.ok(responses.some(response => response.headers.get('server-timing')?.includes('ledger_schedule;dur=')))
+  const [refreshed, repeated] = await Promise.all(responses.map(response => response.json()))
+  assert.deepEqual(refreshed, repeated)
+  assert.equal(refreshed.subscriptions[0].scheduledThrough, future)
+  assert.deepEqual(refreshed.payments.filter((item: { subscriptionId: string | null }) => item.subscriptionId === scheduled.id)
+    .map((item: { date: string; paid: boolean }) => [item.date, item.paid]), [[today, true], [future, false]])
+  const warm = await client.request('/api/ledger/')
+  assert.doesNotMatch(warm.headers.get('server-timing')!, /ledger_tx/)
+  assert.deepEqual(await warm.json(), refreshed)
+  assert.deepEqual(await (await outsider.request('/api/ledger/')).json(), { subscriptions: [], payments: [] })
 
   assert.equal((await client.write('/api/auth/logout/', 'POST')).status, 204)
   assert.equal((await client.request('/api/ledger/')).status, 401)
