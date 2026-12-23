@@ -93,7 +93,7 @@ test('API follows the NightFall contract on PostgreSQL', async t => {
   assert.equal((await client.write('/api/subscriptions/parse', 'POST', { text: 'a'.repeat(8192) })).status, 413)
 
   const date = new Date(Date.now() + 8 * 86_400_000).toISOString().slice(0, 10)
-  const form = { name: 'Иви', category: 'Фильмы', amount: 499.5, date, automatic: false, period: { count: 1, unit: 'month' } }
+  const form = { name: 'Иви', category: 'Фильмы', amount: 499.5, date, automatic: false, period: { count: 1, unit: 'month' as const } }
   const created = await client.write('/api/subscriptions/', 'POST', form)
   assert.equal(created.status, 201)
   const sub = await created.json()
