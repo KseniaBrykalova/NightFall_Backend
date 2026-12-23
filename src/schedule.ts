@@ -61,7 +61,7 @@ export function scheduledDates(anchor: string, period: Period, through: string |
   }
 }
 
-export async function refresh(client: PoolClient, userId: number, today: string) {
+export async function refresh(client: PoolClient, userId: number, today: string, timing?: { calculationMs: number }) {
   await client.query(
     'UPDATE payments SET paid = true WHERE user_id = $1 AND automatic AND NOT paid AND date <= $2',
     [userId, today],
@@ -72,7 +72,9 @@ export async function refresh(client: PoolClient, userId: number, today: string)
   )
   for (const sub of rows) {
     if (!sub.date) continue
+    const started = timing && performance.now()
     const dates = scheduledDates(sub.date, { count: sub.period_count, unit: sub.period_unit }, sub.scheduled_through, today)
+    if (timing && started !== undefined) timing.calculationMs += performance.now() - started
     if (!dates.length) continue
     await client.query(
       `INSERT INTO payments (user_id, subscription_id, name, category, amount, date, automatic, paid, generated, mark)

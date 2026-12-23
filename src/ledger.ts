@@ -10,13 +10,18 @@ type Payment = {
   generated: boolean; brand: string; mark: string
 }
 
-function subscriptionJson(row: Schedule) {
+type Ledger = {
+  subscriptions: Array<Omit<Schedule, 'amount'> & { amount: number }>
+  payments: Array<Omit<Payment, 'amount'> & { amount: number }>
+}
+
+function subscriptionJson(row: Schedule | Ledger['subscriptions'][number]) {
   const { id, name, category, amount, date, automatic, period_count, period_unit, scheduled_through } = row
   return { id, name, category, amount: Number(amount), date, automatic,
     period: { count: period_count, unit: period_unit }, scheduledThrough: scheduled_through }
 }
 
-function paymentJson(row: Payment) {
+function paymentJson(row: Payment | Ledger['payments'][number]) {
   const { id, name, category, amount, date, automatic, paid, subscription_id, generated, brand, mark } = row
   return { id, name, category, amount: Number(amount), date, automatic, paid,
     subscriptionId: subscription_id, generated, brand, mark }
@@ -36,11 +41,18 @@ function notFound() {
   return new ApiError(404, 'NOT_FOUND', 'Запись не найдена.')
 }
 
-function withOwner<T>(pool: Pool, userId: number, operation: (client: PoolClient, today: string) => Promise<T>) {
+function withOwner<T>(pool: Pool, userId: number, operation: (client: PoolClient, today: string) => Promise<T>, timing?: { poolMs: number }) {
   return transaction(pool, async client => {
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId])
     return operation(client, todayInMoscow())
-  })
+  }, timing)
+}
+
+async function getLedger(db: Pool | PoolClient, userId: number, today: string, checkSchedule: boolean) {
+  const { rows: [row] } = await db.query<{ ledger: Ledger | null }>(
+    'SELECT public.get_ledger($1, $2, $3) AS ledger', [userId, today, checkSchedule],
+  )
+  return row.ledger
 }
 
 async function subscription(db: Pool | PoolClient, userId: number, id: string) {
@@ -77,11 +89,30 @@ export function ledgerRoutes(pool: Pool) {
   const router = Router()
   router.get('/ledger/', async (req, res) => {
     const userId = req.session.userId!
-    const data = await withOwner(pool, userId, async (db, today) => {
-      await refresh(db, userId, today)
-      return { subscriptions: await subscriptions(db, userId), payments: await payments(db, userId) }
-    })
-    res.json(data)
+    const started = performance.now()
+    let data = await getLedger(pool, userId, todayInMoscow(), true)
+    const readMs = performance.now() - started
+    const metrics = [`ledger_read;dur=${readMs.toFixed(2)}`]
+
+    if (data === null) {
+      const timing = { poolMs: 0, calculationMs: 0 }
+      const refreshStarted = performance.now()
+      let scheduleMs = 0
+      data = await withOwner(pool, userId, async (db, today) => {
+        const scheduleStarted = performance.now()
+        await refresh(db, userId, today, timing)
+        scheduleMs = performance.now() - scheduleStarted
+        return getLedger(db, userId, today, false)
+      }, timing)
+      metrics.push(`ledger_tx;dur=${(performance.now() - refreshStarted).toFixed(2)}`,
+        `ledger_pool;dur=${timing.poolMs.toFixed(2)}`, `ledger_schedule;dur=${scheduleMs.toFixed(2)}`,
+        `ledger_calc;dur=${timing.calculationMs.toFixed(2)}`)
+    }
+
+    if (data === null) throw new Error('Ledger snapshot missing after refresh')
+    const body = { subscriptions: data.subscriptions.map(subscriptionJson), payments: data.payments.map(paymentJson) }
+    metrics.push(`ledger_total;dur=${(performance.now() - started).toFixed(2)}`)
+    res.set('Server-Timing', metrics.join(', ')).json(body)
   })
 
   router.get('/subscriptions/', async (req, res) => { res.json(await subscriptions(pool, req.session.userId!)) })

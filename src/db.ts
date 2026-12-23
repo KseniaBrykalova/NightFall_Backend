@@ -1,3 +1,4 @@
+import { readdir, readFile } from 'node:fs/promises'
 import pg, { type PoolClient } from 'pg'
 import { supabaseRootCertificate } from './supabase-root.ts'
 
@@ -24,8 +25,10 @@ export function createPool(connectionString: string) {
   })
 }
 
-export async function transaction<T>(pool: pg.Pool, work: (client: PoolClient) => Promise<T>) {
+export async function transaction<T>(pool: pg.Pool, work: (client: PoolClient) => Promise<T>, timing?: { poolMs: number }) {
+  const started = timing && performance.now()
   const client = await pool.connect()
+  if (timing && started !== undefined) timing.poolMs = performance.now() - started
   try {
     await client.query('BEGIN')
     const result = await work(client)
@@ -37,4 +40,13 @@ export async function transaction<T>(pool: pg.Pool, work: (client: PoolClient) =
   } finally {
     client.release()
   }
+}
+
+export async function migrate(pool: pg.Pool) {
+  const directory = new URL('../migrations/', import.meta.url)
+  const files = (await readdir(directory)).filter(file => /^\d+_.*\.sql$/.test(file)).sort()
+  const scripts = await Promise.all(files.map(file => readFile(new URL(file, directory), 'utf8')))
+  await transaction(pool, async client => {
+    for (const sql of scripts) await client.query(sql)
+  })
 }
