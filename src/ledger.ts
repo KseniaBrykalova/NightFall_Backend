@@ -87,6 +87,7 @@ function paymentValues(form: PaymentForm) {
 
 export function ledgerRoutes(pool: Pool) {
   const router = Router()
+//Это вход в обработчик запроса GET
   router.get('/ledger/', async (req, res) => {
     const userId = req.session.userId!
     const started = performance.now()
@@ -131,7 +132,7 @@ export function ledgerRoutes(pool: Pool) {
     })
     res.status(201).json(created)
   })
-
+//express складывает префикс /api из первого файла и маршрут /subscriptions/:id/ из второго. Получается путь API /api/subscriptions/{id}/
   router.get('/subscriptions/:id/', async (req, res) => { res.json(subscriptionJson(await subscription(pool, req.session.userId!, req.params.id))) })
   router.route('/subscriptions/:id/')
     .put(updateSubscription)
