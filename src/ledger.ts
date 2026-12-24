@@ -88,6 +88,7 @@ function paymentValues(form: PaymentForm) {
 export function ledgerRoutes(pool: Pool) {
   const router = Router()
 //Это вход в обработчик запроса GET
+//Когда запрос приходит, обработчик берёт userId из сессии и читает подписки и платежи этого пользователя
   router.get('/ledger/', async (req, res) => {
     const userId = req.session.userId!
     const started = performance.now()
