@@ -72,6 +72,7 @@ export function authRoutes(pool: Pool, secure: boolean) {
         typeof password !== 'string' || !passwordPattern.test(password) || password.includes('\0')) {
       throw new ApiError(400, 'INVALID_PROFILE', 'Проверьте логин, email, имя и пароль.')
     }
+    //вычисление хеша и пароля
     const passwordHash = await hash(password, { type: argon2id })
     const { rows: [user] } = await pool.query<User>(
       'INSERT INTO users (login,email,name,password_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id,login,email,name',
@@ -93,10 +94,12 @@ export function authRoutes(pool: Pool, secure: boolean) {
     if (!loginPattern.test(login) || !passwordPattern.test(password) || password.includes('\0')) {
       throw new ApiError(401, 'INVALID_CREDENTIALS', 'Неверный логин или пароль.')
     }
+    //ищем пользователя по логину
     const { rows: [user] } = await pool.query<User & { password_hash: string }>(
       'SELECT id,login,email,name,password_hash FROM users WHERE login=$1', [login.toLowerCase()],
     )
     const passwordHash = user?.password_hash ?? await (dummyHash ??= hash(randomBytes(32), { type: argon2id }))
+    //проверка введенного пароля
     if (!(await verify(passwordHash, password)) || !user) {
       throw new ApiError(401, 'INVALID_CREDENTIALS', 'Неверный логин или пароль.')
     }
