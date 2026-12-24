@@ -65,6 +65,7 @@ export function buildApp(config: Config, app = express()) {
   }, express.json({ limit: '32kb' }))
 
   app.use('/api/auth', authRoutes(pool, secure))
+//подключаю префикс /api и проверку входа.
   app.use('/api', requireUser, ledgerRoutes(pool))
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Запись не найдена.')))
   app.use(errors)
