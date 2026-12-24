@@ -37,7 +37,7 @@ export function parseDraft(pool: Pool, aiOrigin: string | undefined, fetchAi: ty
       res.set('Retry-After', '60')
       throw new ApiError(429, 'AI_RATE_LIMIT', 'Слишком много запросов к ИИ. ' + retryHint)
     }
-
+//обрашаюсь к сервису коли 
     const signal = AbortSignal.timeout(13000)
     let upstream: Response
     try {
@@ -68,6 +68,7 @@ export function parseDraft(pool: Pool, aiOrigin: string | undefined, fetchAi: ty
       if (signal.aborted) throw new ApiError(504, 'AI_TIMEOUT', 'ИИ не ответил вовремя. ' + retryHint)
       throw badResponse()
     }
+//возвращается результат 
     if (!validDraft(draft)) throw badResponse()
     res.json(draft)
   }
