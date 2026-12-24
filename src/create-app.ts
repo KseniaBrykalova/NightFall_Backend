@@ -55,7 +55,8 @@ export function buildApp(config: Config, app = express()) {
     saveUninitialized: false, resave: false,
     cookie: { httpOnly: true, secure, sameSite: 'lax' },
   }), requireCsrf(frontendOrigin))
-
+//Фронт отправляет POST /api/subscriptions/parse с JSON
+//Express проверяет, что пользователь вошёл, и передаёт запрос в parseDraft()
   app.post('/api/subscriptions/parse', requireUser, readJson, express.json({ limit: '8kb' }), parseDraft(pool, aiOrigin, fetchAi))
   app.use('/api', (req, res, next) => {
     const expectedBody = ['PUT', 'PATCH'].includes(req.method) ||
