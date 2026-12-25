@@ -29,7 +29,7 @@ function daysBetween(start: string, end: string) {
 function monthIndex(value: string) {
   return Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7)) - 1
 }
-
+//рассчитывают даты списаний
 export function occurrence(anchor: string, period: Period, index: number) {
   const offset = period.count * index
   const current = new Date(anchor + 'T00:00:00Z')
@@ -60,7 +60,7 @@ export function scheduledDates(anchor: string, period: Period, through: string |
     if (due > today) return dates
   }
 }
-
+//добавляет плановые платежи без дублей и отмечает наступившие автоматические платежи как оплаченные в журнале
 export async function refresh(client: PoolClient, userId: number, today: string, timing?: { calculationMs: number }) {
   await client.query(
     'UPDATE payments SET paid = true WHERE user_id = $1 AND automatic AND NOT paid AND date <= $2',
