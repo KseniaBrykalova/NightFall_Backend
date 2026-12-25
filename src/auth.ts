@@ -1,3 +1,4 @@
+//хеширование-проверка пароля-обновление сессии и запись userid 
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { argon2id, hash, verify } from 'argon2'
 import { Router, type Request, type RequestHandler } from 'express'
@@ -25,7 +26,7 @@ async function startSession(req: Request, userId: number, remember: boolean) {
   if (remember) req.session.cookie.maxAge = 14 * 24 * 60 * 60 * 1000
   await save(req)
 }
-
+//проверяет адрес фронтенда
 export function requireCsrf(origin: string): RequestHandler {
   return (req, _res, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next()
@@ -54,14 +55,14 @@ const emailPattern = /^[^\s@]+@(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z\d](?:[a-z
 export function authRoutes(pool: Pool, secure: boolean) {
   const router = Router()
   let dummyHash: Promise<string> | undefined
-  router.get('/csrf/', async (req, res) => {
+  router.get('/csrf/', async (req, res) => {//выдает токен текущей сессии 
     if (!req.session.csrfToken) {
       req.session.csrfToken = randomBytes(32).toString('hex')
       await save(req)
     }
     res.json({ csrfToken: req.session.csrfToken })
   })
-
+//Пришли нужные поля
   router.post('/register/', async (req, res) => {
     const body = requireObject(req.body)
     onlyFields(body, ['login', 'email', 'name', 'password'])
@@ -72,17 +73,17 @@ export function authRoutes(pool: Pool, secure: boolean) {
         typeof password !== 'string' || !passwordPattern.test(password) || password.includes('\0')) {
       throw new ApiError(400, 'INVALID_PROFILE', 'Проверьте логин, email, имя и пароль.')
     }
-    //вычисление хеша и пароля
+    //ВЫЧИСЛЕНИЕ ХЕША И ПАРОЛЯ (регистрация)
     const passwordHash = await hash(password, { type: argon2id })
     const { rows: [user] } = await pool.query<User>(
       'INSERT INTO users (login,email,name,password_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id,login,email,name',
       [login.toLowerCase(), email.trim().toLowerCase(), name.trim(), passwordHash],
     )
     if (!user) throw new ApiError(409, 'ACCOUNT_EXISTS', 'Логин или email уже используется.')
-    await startSession(req, user.id, false)
+    await startSession(req, user.id, false) //пользователь сразу открывается в кабинете
     res.status(201).json(user)
   })
-
+//post сервер получил логин и пароль (вход)
   router.post('/login/', async (req, res) => {
     const body = requireObject(req.body)
     onlyFields(body, ['login', 'password', 'remember'])
@@ -99,7 +100,7 @@ export function authRoutes(pool: Pool, secure: boolean) {
       'SELECT id,login,email,name,password_hash FROM users WHERE login=$1', [login.toLowerCase()],
     )
     const passwordHash = user?.password_hash ?? await (dummyHash ??= hash(randomBytes(32), { type: argon2id }))
-    //проверка введенного пароля
+    //проверка введенного пароля по хешу
     if (!(await verify(passwordHash, password)) || !user) {
       throw new ApiError(401, 'INVALID_CREDENTIALS', 'Неверный логин или пароль.')
     }
@@ -107,13 +108,13 @@ export function authRoutes(pool: Pool, secure: boolean) {
     const { id, email, name } = user
     res.json({ id, login: user.login, email, name })
   })
-
+//берет userid из сессии читает профиль и возвращает фронтенду 
   router.get('/me/', requireUser, async (req, res) => {
     const { rows: [user] } = await pool.query<User>('SELECT id,login,email,name FROM users WHERE id=$1', [req.session.userId])
     if (!user) throw new ApiError(401, 'AUTH_REQUIRED', 'Войдите в аккаунт.')
     res.json(user)
   })
-
+//удаляет серверную сессию и очищает куки
   router.post('/logout/', requireUser, async (req, res) => {
     await new Promise<void>((resolve, reject) => {
       req.session.destroy(error => error ? reject(error) : resolve())
