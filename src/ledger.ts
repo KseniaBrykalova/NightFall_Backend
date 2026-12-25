@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg'
 import { ApiError, mark, onlyFields, paymentForm, requireObject, subscriptionForm, type PaymentForm, type SubscriptionForm } from './contracts.ts'
 import { transaction } from './db.ts'
 import { refresh, todayInMoscow, type Schedule } from './schedule.ts'
-
+//главный файл для подписок, платежей и журнала что сервер делает, когда пользователь открывает «Обзор», сохраняет подписку или отмечает платёж оплаченным
 type Payment = {
   id: string; name: string; category: string; amount: string; date: string | null
   automatic: boolean; paid: boolean; subscription_id: string | null
@@ -15,7 +15,7 @@ type Ledger = {
   payments: Array<Omit<Payment, 'amount'> & { amount: number }>
 }
 
-function subscriptionJson(row: Schedule | Ledger['subscriptions'][number]) {
+function subscriptionJson(row: Schedule | Ledger['subscriptions'][number]) {//Преобразует строки из PostgreSQL в JSON для фронтенда
   const { id, name, category, amount, date, automatic, period_count, period_unit, scheduled_through } = row
   return { id, name, category, amount: Number(amount), date, automatic,
     period: { count: period_count, unit: period_unit }, scheduledThrough: scheduled_through }
@@ -40,7 +40,7 @@ function idParam(id: string) {
 function notFound() {
   return new ApiError(404, 'NOT_FOUND', 'Запись не найдена.')
 }
-
+//Открывает транзакцию для операций записи и ищет записи по user_id и id
 function withOwner<T>(pool: Pool, userId: number, operation: (client: PoolClient, today: string) => Promise<T>, timing?: { poolMs: number }) {
   return transaction(pool, async client => {
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId])
@@ -116,9 +116,9 @@ export function ledgerRoutes(pool: Pool) {
     metrics.push(`ledger_total;dur=${(performance.now() - started).toFixed(2)}`)
     res.set('Server-Timing', metrics.join(', ')).json(body)
   })
-
+//	Маршруты подписок: просмотр, создание, изменение и удаление. При создании проверяется форма, выполняется INSERT, затем refresh() из schedule.ts формирует плановые платежи
   router.get('/subscriptions/', async (req, res) => { res.json(await subscriptions(pool, req.session.userId!)) })
-  router.post('/subscriptions/', async (req, res) => {
+  router.post('/subscriptions/', async (req, res) => {//запись
     const userId = req.session.userId!
     const body = requireObject(req.body)
     onlyFields(body, subFields)
@@ -174,7 +174,7 @@ export function ledgerRoutes(pool: Pool) {
     })
     res.json(updated)
   }
-
+//просмотр, создание разового платежа, изменение и удаление
   router.get('/payments/', async (req, res) => { res.json(await payments(pool, req.session.userId!)) })
   router.post('/payments/', async (req, res) => {
     const body = requireObject(req.body)
@@ -220,7 +220,7 @@ export function ledgerRoutes(pool: Pool) {
     })
     res.json(updated)
   }
-
+//Отметка об оплате
   router.post('/payments/:id/mark-paid/', async (req, res) => {
     const userId = req.session.userId!
     const id = idParam(req.params.id)
