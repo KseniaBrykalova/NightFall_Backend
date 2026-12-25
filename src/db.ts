@@ -1,13 +1,12 @@
 import { readdir, readFile } from 'node:fs/promises'
 import pg, { type PoolClient } from 'pg'
 import { supabaseRootCertificate } from './supabase-root.ts'
-
+//подключение к бд 
 export function createPool(connectionString: string) {
   const localHosts = ['localhost', '127.0.0.1', '[::1]']
   const url = new URL(connectionString)
   const supabasePooler = url.hostname.endsWith('.pooler.supabase.com')
   if (supabasePooler) {
-    // pg-connection-string would otherwise override the explicit TLS options.
     for (const key of ['ssl', 'sslmode', 'sslrootcert', 'sslcert', 'sslkey']) url.searchParams.delete(key)
   } else if (!localHosts.includes(url.hostname)) {
     url.searchParams.set('sslmode', 'verify-full')
@@ -24,7 +23,7 @@ export function createPool(connectionString: string) {
     },
   })
 }
-
+//транзакция begin - начало операции, commit - изменения, rollback
 export async function transaction<T>(pool: pg.Pool, work: (client: PoolClient) => Promise<T>, timing?: { poolMs: number }) {
   const started = timing && performance.now()
   const client = await pool.connect()
@@ -38,10 +37,10 @@ export async function transaction<T>(pool: pg.Pool, work: (client: PoolClient) =
     await client.query('ROLLBACK')
     throw error
   } finally {
-    client.release()
+    client.release()//возвращение соединения в пул
   }
 }
-
+//чтение sql файлов 
 export async function migrate(pool: pg.Pool) {
   const directory = new URL('../migrations/', import.meta.url)
   const files = (await readdir(directory)).filter(file => /^\d+_.*\.sql$/.test(file)).sort()
